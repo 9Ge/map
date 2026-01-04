@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>交互式地图</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="zoom-controls">
+        <button id="zoomIn" title="放大">+</button>
+        <button id="zoomReset" title="重置">⟲</button>
+        <button id="zoomOut" title="缩小">−</button>
+        <div class="zoom-level">100%</div>
+    </div>
+    
+    <div class="container">
+        <div class="map-container" id="mapContainer">
+            <img id="mapImage" src="ditu.jpg" alt="交互式地图" draggable="false">
+            <div id="hotspots"></div>
+        </div>
+    </div>
+
+    <!-- 弹窗模态框 -->
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h2 id="modal-title"></h2>
+            <div id="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- 加载提示 -->
+    <div id="loading">加载中...</div>
+
+    <script>
+        // 缩放和拖拽相关变量
+        let scale = 1;
+        let translateX = 0;
+        let translateY = 0;
+        let isDragging = false;
+        let hasMoved = false;
+        let startDragX = 0;
+        let startDragY = 0;
+        let mouseDownX = 0;
+        let mouseDownY = 0;
+        const minScale = 0.5;
+        const maxScale = 5;
+        const scaleStep = 0.2;
+        const dragThreshold = 5; // 移动超过5像素才算拖拽
+        
+        // 内嵌配置数据（独立版，无需加载外部 JSON 文件）
+        const hotspotData = [
+  {
+    "id": "songjiaojiao_park",
+    "name": "宋家角工业园区",
+    "position": {
+      "x": "58%",
+      "y": "8%",
+      "width": "22%",
+      "height": "6%"
+    },
+    "content": {
+      "title": "宋家角工业园区",
+      "description": "宋家角工业园区是长三角一体化示范区的重要产业承载地，集聚了众多高新技术企业和科创企业。",
+      "details": [
+        "位置：上海市青浦区",
+        "规划面积：约X平方公里",
+        "主导产业：高端制造、电子信息、新材料",
+        "配套设施：完善的产业配套和生活配套",
+        "交通优势：靠近G50、G318等主要交通干道"
+      ],
+      "address": "上海市青浦区宋家角地区",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "exhibition_center",
+    "name": "上海国家会展中心",
+    "position": {
+      "x": "82%",
+      "y": "17%",
+      "width": "15%",
+      "height": "10%"
+    },
+    "content": {
+      "title": "上海国家会展中心",
+      "description": "世界最大的建筑单体和会展综合体，进博会永久举办地。",
+      "details": [
+        "总建筑面积：147万平方米",
+        "室内展览面积：40万平方米",
+        "举办展会：中国国际进口博览会等",
+        "功能定位：国际一流会展综合体",
+        "交通配套：地铁2号线、17号线"
+      ],
+      "address": "上海市青浦区崧泽大道333号",
+      "contact": "官网：www.neccsh.com"
+    }
+  },
+  {
+    "id": "songjiang_g60",
+    "name": "松江G60科创走廊",
+    "position": {
+      "x": "80%",
+      "y": "66%",
+      "width": "15%",
+      "height": "10%"
+    },
+    "content": {
+      "title": "松江G60科创走廊",
+      "description": "长三角G60科创走廊的策源地，是推动长三角一体化高质量发展的重要引擎。",
+      "details": [
+        "覆盖区域：沪苏浙九城市",
+        "产业方向：人工智能、生物医药、高端装备",
+        "战略定位：科创驱动、产城融合",
+        "创新成果：多个国家级重点实验室和研发中心",
+        "发展目标：打造世界级产业集群"
+      ],
+      "address": "上海市松江区",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "xicen_innovation",
+    "name": "西岑科创中心",
+    "position": {
+      "x": "10%",
+      "y": "42%",
+      "width": "15%",
+      "height": "10%"
+    },
+    "content": {
+      "title": "西岑科创中心（华为上海青浦研发中心）",
+      "description": "华为在上海的重要研发基地，专注于5G、物联网、人工智能等前沿技术研发。",
+      "details": [
+        "投资规模：超百亿元",
+        "研发领域：5G、AI、物联网、芯片",
+        "人才规模：容纳数万名研发人员",
+        "功能定位：全球研发中心",
+        "产业带动：形成产业集聚效应"
+      ],
+      "address": "上海市青浦区西岑地区",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "sanjiao_shuixiang",
+    "name": "长三角一体化水乡客厅",
+    "position": {
+      "x": "5%",
+      "y": "12%",
+      "width": "15%",
+      "height": "10%"
+    },
+    "content": {
+      "title": "长三角一体化水乡客厅",
+      "description": "长三角生态绿色一体化发展示范区的核心功能区，跨沪苏浙两省一市。",
+      "details": [
+        "地理位置：青浦、吴江、嘉善交界处",
+        "规划面积：约35平方公里",
+        "功能定位：展示长三角一体化成果的窗口",
+        "特色：生态绿色、江南水乡风貌",
+        "发展理念：不破行政隶属、打破行政边界"
+      ],
+      "address": "沪苏浙交界水乡区域",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "g50_exit",
+    "name": "G50沪渝公路收费站",
+    "position": {
+      "x": "34%",
+      "y": "4%",
+      "width": "12%",
+      "height": "4%"
+    },
+    "content": {
+      "title": "G50沪渝公路收费站",
+      "description": "G50沪渝高速公路的重要出入口，连接上海与江苏。",
+      "details": [
+        "公路名称：G50沪渝高速公路",
+        "交通功能：连接上海市区与江浙地区",
+        "周边配套：临近多个产业园区",
+        "交通便利：快速通达长三角核心城市"
+      ],
+      "address": "G50沪渝高速青浦段",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "g50_jinze",
+    "name": "G50金泽收费站",
+    "position": {
+      "x": "5%",
+      "y": "21%",
+      "width": "10%",
+      "height": "4%"
+    },
+    "content": {
+      "title": "G50金泽收费站",
+      "description": "G50沪渝高速公路金泽出口，是进入水乡古镇的重要通道。",
+      "details": [
+        "服务区域：金泽镇及周边",
+        "旅游配套：临近金泽古镇、朱家角古镇",
+        "产业配套：服务周边产业园区",
+        "交通枢纽：连接沪苏浙交界地区"
+      ],
+      "address": "G50沪渝高速金泽段",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "lvdiyihaoxian",
+    "name": "绿地壹号线",
+    "position": {
+      "x": "21%",
+      "y": "56%",
+      "width": "8%",
+      "height": "6%"
+    },
+    "content": {
+      "title": "绿地壹号线",
+      "description": "园区内重要的商业和办公综合体项目。",
+      "details": [
+        "开发商：绿地集团",
+        "功能：办公、商业、配套",
+        "定位：现代化产业园区配套",
+        "服务对象：园区企业员工及周边居民"
+      ],
+      "address": "宋家角工业园区内",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "metro_line17",
+    "name": "地铁17号线",
+    "position": {
+      "x": "42%",
+      "y": "1%",
+      "width": "15%",
+      "height": "3%"
+    },
+    "content": {
+      "title": "地铁17号线",
+      "description": "上海地铁17号线，连接市区与青浦区的重要轨道交通线路。",
+      "details": [
+        "线路：虹桥火车站至东方绿舟",
+        "站点数量：13座车站",
+        "开通时间：2017年12月30日",
+        "服务区域：青浦区、闵行区等",
+        "换乘站点：虹桥火车站可换乘2、10号线"
+      ],
+      "address": "上海地铁17号线",
+      "contact": "上海地铁服务热线：021-64370000"
+    }
+  },
+  {
+    "id": "dongfang_station",
+    "name": "东方绿舟站",
+    "position": {
+      "x": "8%",
+      "y": "9%",
+      "width": "8%",
+      "height": "3%"
+    },
+    "content": {
+      "title": "东方绿舟站",
+      "description": "地铁17号线终点站，邻近东方绿舟景区。",
+      "details": [
+        "所属线路：地铁17号线",
+        "站点性质：终点站",
+        "周边景点：东方绿舟、青西郊野公园",
+        "交通功能：服务青浦西部地区"
+      ],
+      "address": "上海市青浦区",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "xiluo_station",
+    "name": "西鎤站",
+    "position": {
+      "x": "13%",
+      "y": "24%",
+      "width": "6%",
+      "height": "3%"
+    },
+    "content": {
+      "title": "西鎤站",
+      "description": "地铁17号线车站，服务周边居民和园区。",
+      "details": [
+        "所属线路：地铁17号线",
+        "服务区域：西岑地区",
+        "配套设施：公交接驳、停车场",
+        "周边发展：产业园区聚集"
+      ],
+      "address": "上海市青浦区",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "zhujiajiao_station",
+    "name": "朱家角站",
+    "position": {
+      "x": "3%",
+      "y": "86%",
+      "width": "8%",
+      "height": "3%"
+    },
+    "content": {
+      "title": "朱家角站",
+      "description": "地铁17号线重要站点，服务朱家角古镇。",
+      "details": [
+        "所属线路：地铁17号线",
+        "旅游功能：通达朱家角古镇",
+        "商业配套：周边商业发达",
+        "文化价值：江南水乡文化传承地"
+      ],
+      "address": "上海市青浦区朱家角镇",
+      "contact": "待补充"
+    }
+  },
+  {
+    "id": "摩尔",
+    "name": "摩尔",
+    "position": {
+      "x": "54.21%",
+      "y": "74.43%",
+      "width": "3.15%",
+      "height": "4.79%"
+    },
+    "content": {
+      "title": "摩尔",
+      "description": "摩尔",
+      "details": [
+        "摩尔"
+      ],
+      "address": "摩尔",
+      "contact": "摩尔"
+    }
+  },
+  {
+    "id": "exhibition_center",
+    "name": "上海国家会展中心",
+    "position": {
+      "x": "80.16%",
+      "y": "16.37%",
+      "width": "15.07%",
+      "height": "14.97%"
+    },
+    "content": {
+      "title": "上海国家会展中心",
+      "description": "世界最大的建筑单体和会展综合体，进博会永久举办地。",
+      "details": [
+        "总建筑面积：147万平方米",
+        "室内展览面积：40万平方米",
+        "举办展会：中国国际进口博览会等",
+        "功能定位：国际一流会展综合体",
+        "交通配套：地铁2号线、17号线"
+      ],
+      "address": "上海市青浦区崧泽大道333号",
+      "contact": "官网：www.neccsh.com"
+    }
+  }
+];
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            showLoading(true);
+            setTimeout(() => {
+                initializeHotspots();
+                initializeZoomAndDrag();
+                showLoading(false);
+            }, 100);
+        });
+
+        // 初始化热区
+        function initializeHotspots() {
+            const hotspotsContainer = document.getElementById('hotspots');
+            const mapImage = document.getElementById('mapImage');
+            
+            hotspotsContainer.innerHTML = '';
+            
+            if (mapImage.complete) {
+                adjustHotspotsContainer();
+                createHotspots();
+            } else {
+                mapImage.addEventListener('load', () => {
+                    adjustHotspotsContainer();
+                    createHotspots();
+                });
+            }
+        }
+        
+        // 调整热区容器以匹配实际图片显示区域
+        function adjustHotspotsContainer() {
+            const mapImage = document.getElementById('mapImage');
+            const hotspotsContainer = document.getElementById('hotspots');
+            const container = document.getElementById('mapContainer');
+            
+            // 获取容器尺寸
+            const containerWidth = container.clientWidth;
+            const containerHeight = container.clientHeight;
+            
+            // 获取图片原始尺寸
+            const imgWidth = mapImage.naturalWidth;
+            const imgHeight = mapImage.naturalHeight;
+            
+            // 计算 object-fit: contain 后的实际显示尺寸
+            const containerRatio = containerWidth / containerHeight;
+            const imgRatio = imgWidth / imgHeight;
+            
+            let displayWidth, displayHeight, offsetX, offsetY;
+            
+            if (imgRatio > containerRatio) {
+                // 图片更宽，以宽度为准
+                displayWidth = containerWidth;
+                displayHeight = containerWidth / imgRatio;
+                offsetX = 0;
+                offsetY = (containerHeight - displayHeight) / 2;
+            } else {
+                // 图片更高，以高度为准
+                displayWidth = containerHeight * imgRatio;
+                displayHeight = containerHeight;
+                offsetX = (containerWidth - displayWidth) / 2;
+                offsetY = 0;
+            }
+            
+            // 调整热区容器的位置和大小以匹配实际图片
+            hotspotsContainer.style.left = offsetX + 'px';
+            hotspotsContainer.style.top = offsetY + 'px';
+            hotspotsContainer.style.width = displayWidth + 'px';
+            hotspotsContainer.style.height = displayHeight + 'px';
+        }
+
+        // 创建热区元素
+        function createHotspots() {
+            const hotspotsContainer = document.getElementById('hotspots');
+            
+            hotspotData.forEach(hotspot => {
+                const hotspotElement = document.createElement('div');
+                hotspotElement.className = 'hotspot';
+                hotspotElement.style.left = hotspot.position.x;
+                hotspotElement.style.top = hotspot.position.y;
+                hotspotElement.style.width = hotspot.position.width;
+                hotspotElement.style.height = hotspot.position.height;
+                
+                const areaElement = document.createElement('div');
+                areaElement.className = 'hotspot-area';
+                
+                const labelElement = document.createElement('div');
+                labelElement.className = 'hotspot-label';
+                labelElement.textContent = hotspot.name;
+                
+                areaElement.appendChild(labelElement);
+                hotspotElement.appendChild(areaElement);
+                
+                hotspotElement.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (!hasMoved) {
+                        showModal(hotspot);
+                    }
+                });
+                
+                hotspotsContainer.appendChild(hotspotElement);
+            });
+        }
+
+        // 显示模态框
+        function showModal(hotspot) {
+            const modal = document.getElementById('modal');
+            const modalTitle = document.getElementById('modal-title');
+            const modalBody = document.getElementById('modal-body');
+            
+            modalTitle.textContent = hotspot.content.title;
+            
+            let bodyHTML = '';
+            
+            if (hotspot.content.description) {
+                bodyHTML += `<p><strong>简介：</strong>${hotspot.content.description}</p>`;
+            }
+            
+            if (hotspot.content.details && hotspot.content.details.length > 0) {
+                bodyHTML += '<ul>';
+                hotspot.content.details.forEach(detail => {
+                    bodyHTML += `<li>${detail}</li>`;
+                });
+                bodyHTML += '</ul>';
+            }
+            
+            if (hotspot.content.address) {
+                bodyHTML += `<p><strong>地址：</strong>${hotspot.content.address}</p>`;
+            }
+            
+            if (hotspot.content.contact) {
+                bodyHTML += `<p><strong>联系方式：</strong>${hotspot.content.contact}</p>`;
+            }
+            
+            modalBody.innerHTML = bodyHTML;
+            modal.style.display = 'block';
+            
+            modal.querySelector('.modal-content').style.animation = 'slideDown 0.4s ease';
+        }
+
+        // 关闭模态框
+        const modal = document.getElementById('modal');
+        const closeBtn = document.getElementsByClassName('close')[0];
+
+        closeBtn.onclick = function() {
+            modal.style.display = 'none';
+        }
+
+        window.onclick = function(event) {
+            if (event.target == modal) {
+                modal.style.display = 'none';
+            }
+        }
+
+        // ESC键关闭模态框
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape' && modal.style.display === 'block') {
+                modal.style.display = 'none';
+            }
+        });
+
+        // 显示/隐藏加载提示
+        function showLoading(show) {
+            const loading = document.getElementById('loading');
+            loading.style.display = show ? 'block' : 'none';
+        }
+
+        // 初始化缩放和拖拽功能
+        function initializeZoomAndDrag() {
+            const mapContainer = document.getElementById('mapContainer');
+            const mapImage = document.getElementById('mapImage');
+            const hotspotsContainer = document.getElementById('hotspots');
+            
+            // 动态切换鼠标样式
+            mapContainer.addEventListener('mousemove', function(e) {
+                if (!isDragging) {
+                    if (e.target.closest('.hotspot')) {
+                        mapContainer.classList.remove('grab-cursor');
+                    } else {
+                        mapContainer.classList.add('grab-cursor');
+                    }
+                }
+            });
+            
+            // 鼠标滚轮缩放
+            mapContainer.addEventListener('wheel', function(e) {
+                e.preventDefault();
+                
+                const delta = e.deltaY > 0 ? -scaleStep : scaleStep;
+                const newScale = Math.min(Math.max(scale + delta, minScale), maxScale);
+                
+                if (newScale !== scale) {
+                    scale = newScale;
+                    updateTransform();
+                    updateZoomLevel();
+                }
+            }, { passive: false });
+            
+            // 鼠标拖拽
+            mapContainer.addEventListener('mousedown', function(e) {
+                if (e.target.closest('.hotspot')) {
+                    return;
+                }
+                
+                isDragging = true;
+                hasMoved = false;
+                mouseDownX = e.clientX;
+                mouseDownY = e.clientY;
+                startDragX = e.clientX - translateX;
+                startDragY = e.clientY - translateY;
+            });
+            
+            document.addEventListener('mousemove', function(e) {
+                if (!isDragging) return;
+                
+                const deltaX = Math.abs(e.clientX - mouseDownX);
+                const deltaY = Math.abs(e.clientY - mouseDownY);
+                
+                // 移动超过阈值才算拖拽
+                if (deltaX > dragThreshold || deltaY > dragThreshold) {
+                    hasMoved = true;
+                    mapContainer.classList.add('dragging');
+                    translateX = e.clientX - startDragX;
+                    translateY = e.clientY - startDragY;
+                    updateTransform();
+                }
+            });
+            
+            document.addEventListener('mouseup', function() {
+                if (isDragging) {
+                    isDragging = false;
+                    mapContainer.classList.remove('dragging');
+                    // 短暂延迟重置 hasMoved，避免点击事件被拦截
+                    setTimeout(() => {
+                        hasMoved = false;
+                    }, 50);
+                }
+            });
+            
+            // 触摸支持（移动端）
+            let touchStartDistance = 0;
+            let touchStartScale = 1;
+            
+            mapContainer.addEventListener('touchstart', function(e) {
+                if (e.touches.length === 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    touchStartDistance = Math.sqrt(dx * dx + dy * dy);
+                    touchStartScale = scale;
+                } else if (e.touches.length === 1) {
+                    if (!e.target.closest('.hotspot')) {
+                        isDragging = true;
+                        startDragX = e.touches[0].clientX - translateX;
+                        startDragY = e.touches[0].clientY - translateY;
+                    }
+                }
+            });
+            
+            mapContainer.addEventListener('touchmove', function(e) {
+                e.preventDefault();
+                
+                if (e.touches.length === 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const newScale = Math.min(Math.max(touchStartScale * (distance / touchStartDistance), minScale), maxScale);
+                    
+                    if (newScale !== scale) {
+                        scale = newScale;
+                        updateTransform();
+                        updateZoomLevel();
+                    }
+                } else if (e.touches.length === 1 && isDragging) {
+                    translateX = e.touches[0].clientX - startDragX;
+                    translateY = e.touches[0].clientY - startDragY;
+                    updateTransform();
+                }
+            }, { passive: false });
+            
+            mapContainer.addEventListener('touchend', function() {
+                isDragging = false;
+            });
+            
+            // 缩放按钮
+            document.getElementById('zoomIn').addEventListener('click', function() {
+                scale = Math.min(scale + scaleStep, maxScale);
+                updateTransform();
+                updateZoomLevel();
+            });
+            
+            document.getElementById('zoomOut').addEventListener('click', function() {
+                scale = Math.max(scale - scaleStep, minScale);
+                updateTransform();
+                updateZoomLevel();
+            });
+            
+            document.getElementById('zoomReset').addEventListener('click', function() {
+                scale = 1;
+                translateX = 0;
+                translateY = 0;
+                updateTransform();
+                updateZoomLevel();
+            });
+        }
+        
+        // 更新变换
+        function updateTransform() {
+            const mapImage = document.getElementById('mapImage');
+            const hotspotsContainer = document.getElementById('hotspots');
+            
+            const transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+            mapImage.style.transform = transform;
+            hotspotsContainer.style.transform = transform;
+        }
+        
+        // 更新缩放级别显示
+        function updateZoomLevel() {
+            const zoomLevelElement = document.querySelector('.zoom-level');
+            zoomLevelElement.textContent = Math.round(scale * 100) + '%';
+        }
+        
+        // 响应式处理
+        let resizeTimer;
+        window.addEventListener('resize', function() {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function() {
+                adjustHotspotsContainer();
+                console.log('窗口大小已调整，热区已重新对齐');
+            }, 250);
+        });
+    </script>
+</body>
+</html>
+
